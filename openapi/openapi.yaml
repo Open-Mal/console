@@ -1,0 +1,314 @@
+openapi: 3.0.3
+info:
+  title: OpenMal Console API
+  version: 0.1.0
+  description: |
+    Lender admin backend for OpenMal Console: API keys, webhook endpoints,
+    environment (sandbox/live), and verification run history views.
+  contact:
+    name: OpenMal
+    url: https://github.com/Open-Mal/console
+servers:
+  - url: https://api.openmal.io/console/v0
+  - url: https://sandbox.api.openmal.io/console/v0
+tags:
+  - name: Tenants
+  - name: ApiKeys
+  - name: Webhooks
+  - name: Runs
+  - name: Health
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Liveness
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /tenants/me:
+    get:
+      tags: [Tenants]
+      operationId: getCurrentTenant
+      summary: Current lender tenant profile
+      security:
+        - ConsoleSession: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tenant"
+
+  /api-keys:
+    get:
+      tags: [ApiKeys]
+      operationId: listApiKeys
+      summary: List API keys (secrets redacted)
+      security:
+        - ConsoleSession: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiKey"
+    post:
+      tags: [ApiKeys]
+      operationId: createApiKey
+      summary: Create API key (secret shown once)
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, environment]
+              properties:
+                name:
+                  type: string
+                environment:
+                  $ref: "#/components/schemas/Environment"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKeyCreated"
+
+  /api-keys/{keyId}:
+    delete:
+      tags: [ApiKeys]
+      operationId: revokeApiKey
+      summary: Revoke API key
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Revoked
+
+  /webhook-endpoints:
+    get:
+      tags: [Webhooks]
+      operationId: getWebhookEndpoint
+      summary: Get configured webhook endpoint
+      security:
+        - ConsoleSession: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+    put:
+      tags: [Webhooks]
+      operationId: upsertWebhookEndpoint
+      summary: Create or update webhook endpoint
+      security:
+        - ConsoleSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertWebhookEndpointRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+
+  /webhook-endpoints/rotate-secret:
+    post:
+      tags: [Webhooks]
+      operationId: rotateWebhookSecret
+      summary: Rotate webhook signing secret (shown once)
+      security:
+        - ConsoleSession: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signingSecret]
+                properties:
+                  signingSecret:
+                    type: string
+
+  /runs:
+    get:
+      tags: [Runs]
+      operationId: listRuns
+      summary: List recent verification runs for the tenant
+      security:
+        - ConsoleSession: []
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            $ref: "#/components/schemas/Environment"
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 25
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RunSummary"
+
+components:
+  securitySchemes:
+    ConsoleSession:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Console user session (SSO / email magic link — TBD)
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    Environment:
+      type: string
+      enum: [sandbox, live]
+    Tenant:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        defaultJurisdiction:
+          type: string
+          enum: [AE_OPEN_FINANCE, CA_FDX, US_FDX]
+    ApiKey:
+      type: object
+      required: [id, name, environment, createdAt, prefix]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        prefix:
+          type: string
+          example: om_live_****
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+    ApiKeyCreated:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: Shown once
+    WebhookEndpoint:
+      type: object
+      required: [url, enabled, environment]
+      properties:
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        environment:
+          $ref: "#/components/schemas/Environment"
+        eventTypes:
+          type: array
+          items:
+            type: string
+        signingSecretPrefix:
+          type: string
+    UpsertWebhookEndpointRequest:
+      type: object
+      required: [url, enabled, environment]
+      properties:
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        environment:
+          $ref: "#/components/schemas/Environment"
+        eventTypes:
+          type: array
+          items:
+            type: string
+            enum:
+              - verification.updated
+              - verification.result_ready
+              - verification.failed
+              - verification.revoked
+    RunSummary:
+      type: object
+      required: [verificationId, status, createdAt]
+      properties:
+        verificationId:
+          type: string
+          format: uuid
+        externalUserId:
+          type: string
+        status:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
